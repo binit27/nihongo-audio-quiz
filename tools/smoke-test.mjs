@@ -24,7 +24,7 @@ const lesson1 = vocab.lessons[1].entries.map(function (e) {
 // Inline every <script src> so jsdom runs the real app synchronously.
 const html = readFileSync(join(root, "index.html"), "utf8");
 const inlined = html.replace(/<script\s+src="([^"]+)"\s*><\/script>/g, function (_m, src) {
-  const code = readFileSync(join(root, src), "utf8");
+  const code = readFileSync(join(root, src.split("?")[0]), "utf8");
   if (code.toLowerCase().includes("</script")) throw new Error("script contains </script>: " + src);
   return "<script>\n" + code + "\n</script>";
 });

@@ -36,6 +36,13 @@ Opening `index.html` directly via `file://` also works for the quiz itself; the 
 
 Deploying to GitHub Pages needs nothing extra — push the repo and enable Pages from the default branch.
 
+**Cache busting when you ship app changes:** GitHub Pages sends `Cache-Control: max-age=600`, so
+after editing `app.js` / `core.js` / `style.css` / `index.html`, bump the `?v=` query strings in
+`index.html` (stylesheet + scripts) and `sw.js` (`SHELL`), and bump `VERSION` in `sw.js`. The
+service worker already fetches the shell with `cache: "no-store"` and registers with
+`updateViaCache: "none"`; the changed URLs force browsers and the old cache to fetch fresh files
+immediately. `data/*` and `audio/*` don't need bumping unless their contents change.
+
 ## Data
 
 - `data/vocab.js` — 50 lessons, 1,876 entries: `{ kana: [...], display?, english, note? }`.

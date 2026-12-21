@@ -1,11 +1,15 @@
 // Service worker: cache the app shell, cache audio clips as they are played.
-const VERSION = "nihongo-audio-v1";
+// IMPORTANT: when shipping changes to app.js / core.js / style.css / index.html,
+// bump VERSION here AND the ?v= query strings in index.html and SHELL below.
+// GitHub Pages serves assets with Cache-Control: max-age=600, so a changed URL
+// is the only reliable way to bypass the browser HTTP cache immediately.
+const VERSION = "nihongo-audio-v2";
 const SHELL = [
   "./",
   "index.html",
-  "style.css",
-  "app.js",
-  "core.js",
+  "style.css?v=2",
+  "app.js?v=2",
+  "core.js?v=2",
   "data/vocab.js",
   "data/audio-map.js",
   "vendor/wanakana.min.js",
@@ -58,9 +62,9 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // App shell and data: network-first with cache fallback, refreshing the cache.
+  // App shell and data: network-first (bypassing the HTTP cache) with cache fallback.
   event.respondWith(
-    fetch(req).then(function (res) {
+    fetch(req, { cache: "no-store" }).then(function (res) {
       if (res && res.ok && res.status === 200) {
         const copy = res.clone();
         event.waitUntil(caches.open(VERSION).then(function (cache) { return cache.put(req, copy); }));
