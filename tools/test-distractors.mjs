@@ -1,0 +1,130 @@
+// Question-generation tests. Run: node tools/test-distractors.mjs
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import core from "../core.js";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const src = readFileSync(join(root, "data/vocab.js"), "utf8");
+const win = {};
+new Function("window", src)(win);
+const vocab = win.MINNA_VOCAB;
+if (!vocab) throw new Error("data/vocab.js did not define window.MINNA_VOCAB");
+
+let checks = 0;
+let failures = 0;
+function check(cond, msg) {
+  checks++;
+  if (!cond) {
+    failures++;
+    if (failures <= 20) console.error("FAIL:", msg);
+  }
+}
+
+// Deterministic PRNG so failures are reproducible.
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const index = core.buildIndex(vocab);
+const allEntries = [];
+for (let l = 1; l <= 50; l++) allEntries.push(...index.lessons[l]);
+
+// --- Sanity on the source data -------------------------------------------------
+check(Object.keys(index.lessons).length === 50, "expected 50 lessons");
+check(allEntries.length === 1876, `expected 1876 entries, got ${allEntries.length}`);
+const readings = new Set(allEntries.map((e) => core.normReading(e.reading)));
+console.log(`vocab: ${allEntries.length} entries, ${readings.size} unique primary readings, N5=${index.levels.N5.length}, N4=${index.levels.N4.length}`);
+for (const e of allEntries) {
+  check(Array.isArray(e.kana) && e.kana.length > 0, `entry ${e.id} has kana`);
+  check(typeof e.english === "string" && e.english.trim().length > 0, `entry ${e.id} has english`);
+}
+
+// --- Every entry can produce a valid question ---------------------------------
+const TOTAL_TRIALS = 5;
+let questionCount = 0;
+for (const entry of allEntries) {
+  const pools = core.pickDistractorPools(index, entry.lesson <= 25 ? "N5" : "N4", entry.lesson);
+  for (let trial = 0; trial < TOTAL_TRIALS; trial++) {
+    const rng = mulberry32(entry.lesson * 1000 + entry.index + trial * 7919);
+    const q = core.makeQuestion(entry, pools, rng);
+    check(q !== null, `entry ${entry.id} (${entry.kana[0]}) produced no question`);
+    if (!q) continue;
+    questionCount++;
+
+    check(q.options.length === 4, `entry ${entry.id}: expected 4 options`);
+    check(q.correctIndex >= 0 && q.correctIndex < 4, `entry ${entry.id}: bad correctIndex`);
+    check(q.options[q.correctIndex].correct === true, `entry ${entry.id}: correctIndex points at wrong option`);
+    check(q.options.filter((o) => o.correct).length === 1, `entry ${entry.id}: expected exactly 1 correct option`);
+    check(q.options[q.correctIndex].id === entry.id, `entry ${entry.id}: correct option id mismatch`);
+    check(q.options[q.correctIndex].text === entry.english, `entry ${entry.id}: correct option text mismatch`);
+
+    const ids = new Set();
+    const texts = new Set();
+    const promptReadings = new Set(entry.kana.map(core.normReading));
+    for (const o of q.options) {
+      check(!ids.has(o.id), `entry ${entry.id}: duplicate option id ${o.id}`);
+      ids.add(o.id);
+      const normText = core.normEnglish(o.text);
+      check(!texts.has(normText), `entry ${entry.id}: duplicate option text "${o.text}"`);
+      texts.add(normText);
+      check(typeof o.text === "string" && o.text.trim().length > 0, `entry ${entry.id}: empty option text`);
+      if (!o.correct) {
+        check(o.id !== entry.id, `entry ${entry.id}: prompt used as distractor`);
+        const other = index.byId.get(o.id);
+        check(!!other, `entry ${entry.id}: unknown distractor id ${o.id}`);
+        if (other) {
+          for (const k of other.kana) {
+            check(!promptReadings.has(core.normReading(k)), `HOMOPHONE LEAK: prompt ${entry.id} (${entry.kana[0]}) got distractor ${other.id} (${k})`);
+          }
+          check(core.normEnglish(other.english) !== core.normEnglish(entry.english), `entry ${entry.id}: distractor has same meaning`);
+        }
+      }
+    }
+  }
+}
+console.log(`distractor rule: ${questionCount} questions checked (${allEntries.length} entries x ${TOTAL_TRIALS} trials)`);
+
+// --- Session building ----------------------------------------------------------
+for (let level = 1; level <= 50; level++) {
+  const lv = level <= 25 ? "N5" : "N4";
+  const s = core.buildSession(index, { level: lv, mode: "lesson", lesson: level, rng: mulberry32(level) });
+  const expected = Math.min(core.SESSION_SIZE, index.lessons[level].length);
+  check(s !== null, `lesson ${level}: no session`);
+  if (!s) continue;
+  check(s.items.length === expected, `lesson ${level}: expected ${expected} items, got ${s.items.length}`);
+  check(new Set(s.items.map((it) => it.entry.id)).size === s.items.length, `lesson ${level}: duplicate items in one session`);
+  for (const it of s.items) {
+    check(it.entry.lesson === level, `lesson ${level}: item from lesson ${it.entry.lesson}`);
+    check(it.question.options.length === 4, `lesson ${level}: bad option count`);
+  }
+}
+for (const lv of ["N5", "N4"]) {
+  const s = core.buildSession(index, { level: lv, mode: "mixed", rng: mulberry32(lv === "N5" ? 11 : 22) });
+  check(s !== null && s.items.length === core.SESSION_SIZE, `${lv} mixed: expected ${core.SESSION_SIZE} items`);
+  for (const it of s.items || []) {
+    check(lv === "N5" ? it.entry.lesson <= 25 : it.entry.lesson > 25, `${lv} mixed: item outside level`);
+  }
+
+  // Weak mode: hand-pick some ids from the level, some from the other level (filtered out).
+  const thisLevel = index.levels[lv].slice(0, 15).map((e) => e.id);
+  const otherLevel = index.levels[lv === "N5" ? "N4" : "N5"].slice(0, 5).map((e) => e.id);
+  const w = core.buildSession(index, { level: lv, mode: "weak", weakIds: [...otherLevel, ...thisLevel], rng: mulberry32(33) });
+  check(w !== null, `${lv} weak: no session`);
+  if (w) {
+    check(w.items.length === Math.min(core.SESSION_SIZE, thisLevel.length), `${lv} weak: expected ${Math.min(core.SESSION_SIZE, thisLevel.length)} items, got ${w.items.length}`);
+    for (const it of w.items) {
+      check(thisLevel.includes(it.entry.id), `${lv} weak: invalid weak item ${it.entry.id}`);
+    }
+  }
+}
+console.log(`sessions: 50 lesson + 2 mixed + 2 weak checked`);
+console.log(`\n${checks} checks, ${failures} failure(s)`);
+process.exit(failures ? 1 : 0);

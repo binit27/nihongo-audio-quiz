@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nihongo Audio Quiz</title>
+  <meta name="description" content="Hear a Japanese word and pick its meaning. Minna no Nihongo I &amp; II vocabulary, N5 and N4, lesson by lesson.">
+  <meta name="theme-color" content="#0f766e" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="Nihongo Audio Quiz home">
+      <span class="brand-mark" aria-hidden="true">音</span>
+      <span class="brand-text">
+        <strong>Nihongo Audio Quiz</strong>
+        <small>Minna no Nihongo · listen &amp; choose</small>
+      </span>
+    </a>
+    <div id="levelbar"></div>
+  </header>
+
+  <main id="app" class="app"></main>
+
+  <noscript>
+    <p class="noscript">Nihongo Audio Quiz needs JavaScript to run.</p>
+  </noscript>
+
+  <script src="data/vocab.js"></script>
+  <script src="data/audio-map.js"></script>
+  <script src="vendor/wanakana.min.js"></script>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

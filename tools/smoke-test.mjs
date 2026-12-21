@@ -1,0 +1,287 @@
+// End-to-end UI smoke test in jsdom. Run: node tools/smoke-test.mjs
+// Drives the real index.html + app.js with stubbed Audio / speechSynthesis / AudioContext.
+
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { JSDOM } from "jsdom";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const STORE_KEY = "nihongo-audio:v1";
+
+function evalWindowFile(file, name) {
+  const win = {};
+  new Function("window", readFileSync(join(root, file), "utf8"))(win);
+  return win[name];
+}
+
+const vocab = evalWindowFile("data/vocab.js", "MINNA_VOCAB");
+const audioMap = evalWindowFile("data/audio-map.js", "MINNA_AUDIO");
+const lesson1 = vocab.lessons[1].entries.map(function (e) {
+  return { reading: e.kana[0], english: e.english };
+});
+
+// Inline every <script src> so jsdom runs the real app synchronously.
+const html = readFileSync(join(root, "index.html"), "utf8");
+const inlined = html.replace(/<script\s+src="([^"]+)"\s*><\/script>/g, function (_m, src) {
+  const code = readFileSync(join(root, src), "utf8");
+  if (code.toLowerCase().includes("</script")) throw new Error("script contains </script>: " + src);
+  return "<script>\n" + code + "\n</script>";
+});
+if (/<script\s+src=/.test(inlined)) throw new Error("failed to inline all scripts from index.html");
+
+let passed = 0;
+let failed = 0;
+function ok(cond, msg) {
+  if (cond) passed++;
+  else {
+    failed++;
+    console.error("FAIL:", msg);
+  }
+}
+
+const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+// Shared instrumentation filled by the stubs in beforeParse.
+const played = [];
+const audios = [];
+const spoken = [];
+
+const dom = new JSDOM(inlined, {
+  runScripts: "dangerously",
+  url: "https://quiz.test/",
+  pretendToBeVisual: true,
+  beforeParse: function (win) {
+    // Shrink the 1100 ms auto-advance so the test runs fast.
+    const realSetTimeout = win.setTimeout.bind(win);
+    win.setTimeout = function (fn, ms) {
+      const rest = Array.prototype.slice.call(arguments, 2);
+      const delay = typeof ms === "number" && ms >= 500 ? 25 : ms;
+      return realSetTimeout.apply(null, [fn, delay].concat(rest));
+    };
+
+    class FakeAudio {
+      constructor() {
+        this._src = "";
+        this.currentTime = 0;
+        this.playbackRate = 1;
+        this.preload = "";
+        this.paused = true;
+        audios.push(this);
+      }
+      get src() { return this._src; }
+      set src(v) { this._src = String(v); }
+      play() {
+        this.paused = false;
+        played.push(this._src);
+        return Promise.resolve();
+      }
+      pause() { this.paused = true; }
+    }
+    win.Audio = FakeAudio;
+
+    win.speechSynthesis = {
+      getVoices: function () { return [{ lang: "ja-JP", name: "Fake Nanami" }]; },
+      speak: function (u) { spoken.push(u.text); },
+      cancel: function () {}
+    };
+    win.SpeechSynthesisUtterance = class {
+      constructor(text) { this.text = text; this.lang = ""; this.rate = 1; }
+    };
+
+    win.AudioContext = class {
+      constructor() { this.state = "running"; this.currentTime = 0; this.destination = {}; }
+      resume() { return Promise.resolve(); }
+      createOscillator() {
+        return {
+          type: "sine",
+          frequency: { value: 0 },
+          connect: function (t) { return t; },
+          start: function () {},
+          stop: function () {}
+        };
+      }
+      createGain() {
+        return {
+          gain: { setValueAtTime: function () {}, exponentialRampToValueAtTime: function () {} },
+          connect: function (t) { return t; }
+        };
+      }
+    };
+  }
+});
+
+const win = dom.window;
+const doc = win.document;
+const $ = function (sel) { return doc.querySelector(sel); };
+const $$ = function (sel) { return Array.prototype.slice.call(doc.querySelectorAll(sel)); };
+function key(k) {
+  doc.body.dispatchEvent(new win.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+}
+function store() {
+  return JSON.parse(win.localStorage.getItem(STORE_KEY) || "null");
+}
+function optionTexts() {
+  return $$(".option .opt-text").map(function (n) { return n.textContent; });
+}
+// Which option index is the right answer, deduced from the clip that actually played.
+function correctIndices() {
+  const texts = optionTexts();
+  const src = played[played.length - 1];
+  const cands = lesson1.filter(function (e) { return audioMap[e.reading] === src; });
+  const out = [];
+  texts.forEach(function (t, i) {
+    if (cands.some(function (e) { return e.english === t; })) out.push(i);
+  });
+  return { out: out, texts: texts, src: src };
+}
+
+async function main() {
+  // ---------------------------------------------------------------- boot ---
+  ok(!!$(".lesson-grid"), "home renders the lesson grid");
+  ok($$(".lesson-card").length === 25, "N5 shows 25 lesson cards");
+  ok($(".lesson-card .lesson-num").textContent === "1", "first lesson card is lesson 1");
+  ok($(".action-card.weak").disabled === true, "weak words disabled on fresh store");
+  ok($(".action-card.mixed .action-sub").textContent.includes("858"), "mixed card shows 858 N5 words");
+
+  // ------------------------------------------- lesson 1: miss one, then ace ---
+  $$(".lesson-card")[0].click();
+  ok(!!$(".qcard"), "lesson starts a quiz");
+  ok($$(".option").length === 4, "question has 4 options");
+  ok(played.length === 1, "audio plays when the question appears");
+  ok(/^audio\/[0-9a-f]{10}\.mp3$/.test(played[0] || ""), "played clip is a hashed audio url: " + played[0]);
+  ok($(".progress-label").textContent.includes("Word 1 of 10"), "lesson round has 10 questions");
+
+  let clicks = 0;
+  let missedSrc = null;
+  let missedKana = null;
+  let missedEn = null;
+  let guard = 0;
+
+  while (!$(".results") && guard++ < 40) {
+    ok($$(".option").length === 4, "step " + clicks + ": 4 options rendered");
+    ok(!$(".reveal"), "step " + clicks + ": question starts unanswered");
+
+    const info = correctIndices();
+    ok(info.out.length === 1, "step " + clicks + ": exactly one option matches the played clip (got " + info.out.length + ")");
+    if (info.out.length !== 1) break;
+    const correct = info.out[0];
+    ok(new Set(info.texts.map(function (t) { return t.trim().toLowerCase(); })).size === 4, "step " + clicks + ": option texts are unique");
+
+    const choose = clicks === 0 ? (correct + 1) % 4 : correct;
+    const buttons = $$(".option");
+    buttons[choose].click();
+    clicks++;
+
+    if (choose === correct) {
+      ok($$(".option")[choose].classList.contains("correct"), "correct choice is marked green");
+      ok(!!$(".reveal"), "reveal appears after a correct answer");
+      await sleep(75); // let the (shortened) auto-advance fire
+    } else {
+      missedSrc = info.src;
+      missedKana = $(".reveal-kana").textContent;
+      missedEn = info.texts[correct];
+      ok(!!$(".reveal"), "reveal appears after a wrong answer");
+      ok($$(".option")[correct].classList.contains("correct"), "correct option is highlighted after a miss");
+      ok($$(".option")[choose].classList.contains("wrong"), "chosen option is marked wrong");
+      ok(!!$(".wrong-note"), "wrong note is shown");
+      ok($(".reveal-en").textContent.includes(missedEn), "reveal shows the correct English meaning");
+      const cont = $(".continue");
+      ok(!!cont, "Continue button is shown on a miss");
+      ok(doc.activeElement === cont, "Continue button receives focus");
+      await sleep(90);
+      ok(!!$(".continue"), "wrong answers wait for Continue (no auto-advance)");
+      key("Enter");
+      await sleep(10);
+    }
+  }
+
+  ok(!!$(".results"), "lesson round finishes on the results screen");
+  ok(clicks === 11, "10 words + 1 retry = 11 answers (got " + clicks + ")");
+  ok($(".res-score").textContent.trim() === "91%", "accuracy is 91% (got " + $(".res-score").textContent.trim() + ")");
+  ok($$(".miss-row").length === 1, "one missed word listed");
+  ok($(".miss-row .miss-kana").textContent === missedKana, "missed word kana matches the miss");
+  ok(played.filter(function (s) { return s === missedSrc; }).length === 2, "the missed clip was played twice (retry)");
+  ok(spoken.length === 0, "no speechSynthesis fallback used while clips exist");
+
+  const s1 = store();
+  ok(s1 && Object.keys(s1.weak.N5).length === 1, "one weak word stored");
+  ok(s1.best["N5:lesson1"] && s1.best["N5:lesson1"].pct === 91, "best score for lesson 1 stored");
+  ok(s1.last.N5 === "1", "last lesson stored");
+
+  // -------------------------------------------------------- back on the home ---
+  $(".res-actions .btn.secondary").click();
+  ok(!!$(".lesson-grid"), "All lessons returns home");
+  ok($(".action-card.weak").disabled === false, "weak words card is enabled");
+  ok($(".action-card.weak .action-sub").textContent.includes("1 word to review"), "weak card shows 1 word to review");
+  ok($$(".lesson-card")[0].classList.contains("last"), "lesson 1 is marked as last played");
+  ok(($$(".lesson-card")[0].querySelector(".badge") || {}).textContent === "91%", "lesson 1 shows best 91%");
+
+  // ------------------------------------------------------------- weak words ---
+  $(".action-card.weak").click();
+  ok(!!$(".qcard"), "weak mode starts a quiz");
+  ok($$(".option").length === 4, "weak question has 4 options");
+  ok($(".progress-label").textContent.includes("Word 1 of 1"), "weak round has 1 question");
+  {
+    const info = correctIndices();
+    ok(info.out.length === 1, "weak question has a unique correct option");
+    ok(info.src === missedSrc, "weak question is the missed word's clip");
+    $$(".option")[info.out[0]].click();
+  }
+  await sleep(75);
+  ok(!!$(".results"), "weak round finishes");
+  ok($(".res-score").textContent.trim() === "100%", "weak round scores 100%");
+  ok(Object.keys(store().weak.N5).length === 0, "weak word cleared after a clean answer");
+  $(".res-actions .btn.secondary").click();
+  ok($(".action-card.weak").disabled === true, "weak card disabled again with no weak words");
+
+  // ------------------------------------------------- mixed mode + keyboard ---
+  $(".action-card.mixed").click();
+  ok(!!$(".qcard"), "mixed mode starts");
+  ok($(".progress-label").textContent.includes("of 10"), "mixed round has 10 questions");
+  ok($(".progress-label").textContent.includes("N5"), "mixed round shows level");
+  const playsBefore = played.length;
+  key("r");
+  ok(played.length === playsBefore + 1, "R replays the clip");
+  ok(!$(".reveal"), "replay does not answer the question");
+  key("1");
+  ok(!!$(".reveal"), "number key selects an option");
+  await sleep(15);
+  key("Enter");
+  await sleep(20);
+  ok(!!$(".qcard") && !$(".reveal"), "Enter moves on to the next question");
+  $(".btn.ghost").click();
+  ok(!!$(".lesson-grid"), "Lessons button exits the quiz");
+
+  // ------------------------------------------------------------ slow audio ---
+  const boxes = $$(".settings input[type=checkbox]");
+  ok(boxes.length === 2, "two settings toggles on home");
+  boxes[1].click();
+  ok(store().settings.slow === true, "slow audio setting is saved");
+  $(".action-card.mixed").click();
+  ok(!!$(".qcard"), "mixed mode restarts");
+  ok(audios[0].playbackRate === 0.8, "slow audio sets playbackRate 0.8 (got " + audios[0].playbackRate + ")");
+  $(".btn.ghost").click();
+  $$(".settings input[type=checkbox]")[1].click();
+  ok(store().settings.slow === false, "slow audio can be turned back off");
+
+  // --------------------------------------------------------------- N4 tab ---
+  $$(".level-btn").filter(function (b) { return b.textContent.indexOf("N4") === 0; })[0].click();
+  ok($$(".lesson-card").length === 25, "N4 shows 25 lesson cards");
+  ok($$(".lesson-card")[0].querySelector(".lesson-num").textContent === "26", "N4 starts at lesson 26");
+  ok($(".action-card.mixed .action-sub").textContent.includes("1018"), "N4 mixed shows 1018 words");
+  ok(store().level === "N4", "level N4 is persisted");
+  ok($(".action-card.weak").disabled === true, "N4 has no weak words yet");
+  $$(".level-btn").filter(function (b) { return b.textContent.indexOf("N5") === 0; })[0].click();
+  ok($$(".lesson-card")[0].querySelector(".lesson-num").textContent === "1", "back on N5, lesson 1 first");
+
+  console.log("smoke test: " + passed + " passed, " + failed + " failed");
+  win.close();
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch(function (err) {
+  console.error("smoke test crashed:", err && err.stack ? err.stack : err);
+  try { dom.window.close(); } catch (e) {}
+  process.exit(1);
+});

@@ -1,0 +1,16 @@
+{
+  "name": "nihongo-audio-quiz",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hear a Japanese word and pick its meaning — Minna no Nihongo I & II vocabulary, N5 & N4, lesson by lesson.",
+  "scripts": {
+    "test": "node tools/test-distractors.mjs && node tools/smoke-test.mjs",
+    "test:questions": "node tools/test-distractors.mjs",
+    "verify:audio": "node tools/verify-audio.mjs",
+    "build:audio": "node tools/build-audio-edge.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0",
+    "msedge-tts": "^2.1.1"
+  }
+}

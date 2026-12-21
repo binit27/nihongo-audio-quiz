@@ -1,0 +1,15 @@
+{
+  "name": "Nihongo Audio Quiz",
+  "short_name": "Nihongo Audio",
+  "description": "Hear a Japanese word and pick its meaning — Minna no Nihongo vocabulary, N5 & N4, lesson by lesson.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f3f6f8",
+  "theme_color": "#0f766e",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
