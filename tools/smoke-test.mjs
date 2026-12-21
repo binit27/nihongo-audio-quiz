@@ -150,7 +150,7 @@ async function main() {
   ok($$(".option").length === 4, "question has 4 options");
   ok(played.length === 1, "audio plays when the question appears");
   ok(/^audio\/[0-9a-f]{10}\.mp3$/.test(played[0] || ""), "played clip is a hashed audio url: " + played[0]);
-  ok($(".progress-label").textContent.includes("Word 1 of 10"), "lesson round has 10 questions");
+  ok($(".progress-label").textContent.includes("Word 1 of " + lesson1.length), "lesson round has " + lesson1.length + " questions (whole lesson)");
 
   let clicks = 0;
   let missedSrc = null;
@@ -158,7 +158,9 @@ async function main() {
   let missedEn = null;
   let guard = 0;
 
-  while (!$(".results") && guard++ < 40) {
+  const total = lesson1.length;
+  const expectedPct = Math.round((100 * total) / (total + 1));
+  while (!$(".results") && guard++ < 150) {
     ok($$(".option").length === 4, "step " + clicks + ": 4 options rendered");
     ok(!$(".reveal"), "step " + clicks + ": question starts unanswered");
 
@@ -191,14 +193,17 @@ async function main() {
       ok(doc.activeElement === cont, "Continue button receives focus");
       await sleep(90);
       ok(!!$(".continue"), "wrong answers wait for Continue (no auto-advance)");
+      key("1");
+      await sleep(10);
+      ok(!!$(".continue"), "number keys do not answer while waiting for Continue");
       key("Enter");
       await sleep(10);
     }
   }
 
   ok(!!$(".results"), "lesson round finishes on the results screen");
-  ok(clicks === 11, "10 words + 1 retry = 11 answers (got " + clicks + ")");
-  ok($(".res-score").textContent.trim() === "91%", "accuracy is 91% (got " + $(".res-score").textContent.trim() + ")");
+  ok(clicks === total + 1, total + " words + 1 retry = " + (total + 1) + " answers (got " + clicks + ")");
+  ok($(".res-score").textContent.trim() === expectedPct + "%", "accuracy is " + expectedPct + "% (got " + $(".res-score").textContent.trim() + ")");
   ok($$(".miss-row").length === 1, "one missed word listed");
   ok($(".miss-row .miss-kana").textContent === missedKana, "missed word kana matches the miss");
   ok(played.filter(function (s) { return s === missedSrc; }).length === 2, "the missed clip was played twice (retry)");
@@ -206,7 +211,7 @@ async function main() {
 
   const s1 = store();
   ok(s1 && Object.keys(s1.weak.N5).length === 1, "one weak word stored");
-  ok(s1.best["N5:lesson1"] && s1.best["N5:lesson1"].pct === 91, "best score for lesson 1 stored");
+  ok(s1.best["N5:lesson1"] && s1.best["N5:lesson1"].pct === expectedPct, "best score for lesson 1 stored (" + expectedPct + "%)");
   ok(s1.last.N5 === "1", "last lesson stored");
 
   // -------------------------------------------------------- back on the home ---
@@ -215,7 +220,7 @@ async function main() {
   ok($(".action-card.weak").disabled === false, "weak words card is enabled");
   ok($(".action-card.weak .action-sub").textContent.includes("1 word to review"), "weak card shows 1 word to review");
   ok($$(".lesson-card")[0].classList.contains("last"), "lesson 1 is marked as last played");
-  ok(($$(".lesson-card")[0].querySelector(".badge") || {}).textContent === "91%", "lesson 1 shows best 91%");
+  ok(($$(".lesson-card")[0].querySelector(".badge") || {}).textContent === expectedPct + "%", "lesson 1 shows best " + expectedPct + "%");
 
   // ------------------------------------------------------------- weak words ---
   $(".action-card.weak").click();

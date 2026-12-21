@@ -158,8 +158,10 @@
   function buildSession(index, opts) {
     const rand = opts.rng || Math.random;
     const level = opts.level === "N4" ? "N4" : "N5";
-    const size = opts.size || SESSION_SIZE;
     const mode = opts.mode;
+    // Lesson rounds run through the whole lesson; mixed and weak drills stay 10-word
+    // rounds unless the caller passes an explicit size.
+    const size = opts.size || (mode === "lesson" ? Infinity : SESSION_SIZE);
     let pool;
 
     if (mode === "lesson") {
@@ -177,7 +179,7 @@
 
     const lesson = mode === "lesson" ? Number(opts.lesson) : null;
     const pools = pickDistractorPools(index, level, lesson);
-    const picked = sample(pool, Math.min(size, pool.length), rand);
+    const picked = size >= pool.length ? pool.slice() : sample(pool, size, rand);
     const items = [];
 
     for (const entry of picked) {

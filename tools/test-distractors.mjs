@@ -96,7 +96,8 @@ console.log(`distractor rule: ${questionCount} questions checked (${allEntries.l
 for (let level = 1; level <= 50; level++) {
   const lv = level <= 25 ? "N5" : "N4";
   const s = core.buildSession(index, { level: lv, mode: "lesson", lesson: level, rng: mulberry32(level) });
-  const expected = Math.min(core.SESSION_SIZE, index.lessons[level].length);
+  // Lesson rounds cover every word in the lesson (no 10-word cap).
+  const expected = index.lessons[level].length;
   check(s !== null, `lesson ${level}: no session`);
   if (!s) continue;
   check(s.items.length === expected, `lesson ${level}: expected ${expected} items, got ${s.items.length}`);

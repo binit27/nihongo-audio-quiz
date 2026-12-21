@@ -10,15 +10,14 @@ Audio is regenerated with Microsoft's neural Japanese voice (`ja-JP-NanamiNeural
 ## Features
 
 - **N5 (lessons 1–25) / N4 (lessons 26–50)** tabs, exactly lesson-wise like the source quiz.
-- **Lesson mode** (1–50, ~25–50 words each) and **Mixed mode** (whole level, all 858 N5 / 1018 N4 words).
+- **Lesson mode** (1–50, one full session per lesson — all 15–63 words, no 10-word cap) and **Mixed mode** (whole level, 10-word rounds from all 858 N5 / 1018 N4 words).
 - **Weak words**: anything you miss is stored per level and can be drilled on its own; a word leaves
   the weak list when you get it right on the first try.
-- 10 questions per round. A missed word is pushed to the end of the round and returns before the
-  results (after 3 misses on the same word it is dropped for that round and listed for review).
+- Lesson rounds cover every word in the lesson; Mixed and Weak-word rounds are 10 questions. A missed word is pushed to the end of the round and returns before the results (after 3 misses on the same word it is dropped for that round and listed for review). After a miss, press `Enter` (or click Continue) to move on.
 - Immediate feedback: correct option highlighted, the word's kana / kanji / romaji / English / note
   revealed, and a replay button.
 - Results screen: accuracy, first-try count, review list with per-word replay, best % per lesson.
-- Keyboard: `R` replay, `1`–`4` choose, `Enter` continue.
+- Keyboard: `R` replay, `1`–`4` choose, `Enter` continue (after a miss, Enter goes to the next word).
 - Settings: sound effects on/off, slower audio (0.8× playback).
 - Progress stored only in `localStorage` (`nihongo-audio:v1`). No accounts, no tracking.
 - PWA: manifest + service worker (app shell cached, clips cached on first play).
