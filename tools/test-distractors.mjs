@@ -102,6 +102,12 @@ for (let level = 1; level <= 50; level++) {
   if (!s) continue;
   check(s.items.length === expected, `lesson ${level}: expected ${expected} items, got ${s.items.length}`);
   check(new Set(s.items.map((it) => it.entry.id)).size === s.items.length, `lesson ${level}: duplicate items in one session`);
+  // Every word appears exactly once, and the running order is shuffled (not textbook order).
+  check(s.items.length === index.lessons[level].length, `lesson ${level}: not every word included (${s.items.length}/${index.lessons[level].length})`);
+  check(
+    s.items.map((it) => it.entry.id).join("|") !== index.lessons[level].map((e) => e.id).join("|"),
+    `lesson ${level}: items are still in source order`
+  );
   for (const it of s.items) {
     check(it.entry.lesson === level, `lesson ${level}: item from lesson ${it.entry.lesson}`);
     check(it.question.options.length === 4, `lesson ${level}: bad option count`);

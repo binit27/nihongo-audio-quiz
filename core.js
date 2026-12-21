@@ -179,7 +179,7 @@
 
     const lesson = mode === "lesson" ? Number(opts.lesson) : null;
     const pools = pickDistractorPools(index, level, lesson);
-    const picked = size >= pool.length ? pool.slice() : sample(pool, size, rand);
+    const picked = sample(pool, Math.min(size, pool.length), rand);
     const items = [];
 
     for (const entry of picked) {
