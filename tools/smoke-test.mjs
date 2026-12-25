@@ -156,9 +156,40 @@ async function main() {
   ok($(".action-card.saved").disabled === true, "My words disabled on fresh store");
   ok($(".action-card.saved .action-sub").textContent.includes("Bookmark"), "My words explains how to add words");
 
-  // ------------------------------------------- lesson 1: miss one, then ace ---
+  // ------------------------------- lesson tile opens the word preview ----
   $$(".lesson-card")[0].click();
-  ok(!!$(".qcard"), "lesson starts a quiz");
+  ok(!!$(".lesson-preview"), "clicking a lesson tile opens the word preview");
+  ok(!$(".qcard"), "opening the preview does not start the quiz yet");
+  ok($$(".lesson-preview .word-row").length === lesson1.length, "preview lists every word of lesson 1");
+  ok($$(".lesson-preview .word-check").length === lesson1.length, "preview has a tick box per word");
+  ok($$(".lesson-preview .word-check:checked").length === 0, "no words ticked on a fresh store");
+  ok($$(".lesson-card")[0].classList.contains("selected"), "selected lesson tile is highlighted");
+  ok($$(".lesson-card")[0].getAttribute("aria-expanded") === "true", "tile reports expanded state");
+  ok(!!$(".lesson-preview .lp-hint") && $(".lesson-preview .lp-hint").textContent.includes("My words"), "preview explains the ticks");
+  ok(!!$(".lesson-preview .lp-start"), "preview has a Start quiz button");
+
+  // Tick = keep in My words (live-updates the My words card); untick removes it.
+  $$(".lesson-preview .word-check")[0].click();
+  ok(Object.keys(store().saved.N5).length === 1, "ticking a preview row keeps that word in My words");
+  ok($(".action-card.saved").disabled === false, "My words card enables live when a word is ticked");
+  ok($(".action-card.saved .action-sub").textContent.includes("1 saved word"), "My words card count updates live");
+  ok($$(".lesson-preview .word-row")[0].classList.contains("saved"), "ticked row is marked saved");
+  $$(".lesson-preview .word-check")[0].click();
+  ok(Object.keys(store().saved.N5).length === 0, "unticking removes the word from My words");
+  ok($(".action-card.saved").disabled === true, "My words card disables again");
+  ok($$(".lesson-preview .word-check:checked").length === 0, "unticked box is unchecked");
+
+  $(".lp-close").click();
+  ok(!$(".lesson-preview"), "preview closes with its close button");
+  $$(".lesson-card")[0].click();
+  ok(!!$(".lesson-preview"), "preview reopens");
+  $$(".lesson-card")[0].click();
+  ok(!$(".lesson-preview"), "clicking the selected tile again closes the preview");
+  $$(".lesson-card")[0].click();
+  $(".lp-start").click();
+
+  // ------------------------------------------- lesson 1: miss one, then ace ---
+  ok(!!$(".qcard"), "lesson starts a quiz from the preview Start button");
   ok($$(".option").length === 4, "question has 4 options");
   ok(played.length === 1, "audio plays when the question appears");
   ok(/^audio\/[0-9a-f]{10}\.mp3$/.test(played[0] || ""), "played clip is a hashed audio url: " + played[0]);
@@ -175,6 +206,8 @@ async function main() {
   let missedSrc = null;
   let missedKana = null;
   let missedEn = null;
+  let firstOrder = null;
+  let retryOrderChecked = false;
   let guard = 0;
 
   const total = lesson1.length;
@@ -188,6 +221,12 @@ async function main() {
     if (info.out.length !== 1) break;
     const correct = info.out[0];
     ok(new Set(info.texts.map(function (t) { return t.trim().toLowerCase(); })).size === 4, "step " + clicks + ": option texts are unique");
+    if (clicks === 0) firstOrder = info.texts.slice();
+    if (clicks > 1 && info.src === missedSrc && !retryOrderChecked) {
+      retryOrderChecked = true;
+      ok(info.texts.slice().sort().join("|") === firstOrder.slice().sort().join("|"), "the missed word comes back with the same 4 options");
+      ok(info.texts.join("|") !== firstOrder.join("|"), "the missed word comes back with its options reshuffled");
+    }
 
     const choose = clicks === 0 ? (correct + 1) % 4 : correct;
     const buttons = $$(".option");
@@ -239,6 +278,7 @@ async function main() {
 
   ok(!!$(".results"), "lesson round finishes on the results screen");
   ok(clicks === total + 1, total + " words + 1 retry = " + (total + 1) + " answers (got " + clicks + ")");
+  ok(retryOrderChecked, "the missed word returned once and its reshuffled order was checked");
   ok($(".res-score").textContent.trim() === expectedPct + "%", "accuracy is " + expectedPct + "% (got " + $(".res-score").textContent.trim() + ")");
   ok($$(".miss-row").length === 1, "one missed word listed");
   ok($(".miss-row .miss-kana").textContent === missedKana, "missed word kana matches the miss");
@@ -262,6 +302,8 @@ async function main() {
   ok($(".action-card.weak .action-sub").textContent.includes("1 word to review"), "weak card shows 1 word to review");
   ok($$(".lesson-card")[0].classList.contains("last"), "lesson 1 is marked as last played");
   ok(($$(".lesson-card")[0].querySelector(".badge") || {}).textContent === expectedPct + "%", "lesson 1 shows best " + expectedPct + "%");
+  ok(!!$(".lesson-preview"), "the lesson preview is still open after the round");
+  ok($$(".lesson-preview .word-check:checked").length === 1, "the preview tick reflects the word bookmarked in the quiz");
   ok($(".action-card.saved").disabled === false, "My words card is enabled once a word is bookmarked");
   ok($(".action-card.saved .action-sub").textContent.includes("1 saved word"), "My words card shows 1 saved word");
 
@@ -290,6 +332,7 @@ async function main() {
   ok(!!$(".qcard"), "My words mode starts a quiz");
   ok($(".progress-label").textContent.includes("Word 1 of 1"), "My words round has 1 question for 1 saved word");
   ok($(".progress-label").textContent.includes("My words"), "quiz header labels the My words mode");
+  const myOrder1 = optionTexts();
   {
     const info = correctIndices();
     ok(info.out.length === 1, "My words question has a unique correct option");
@@ -307,6 +350,22 @@ async function main() {
   ok($(".action-card.saved .action-sub").textContent.includes("1 saved word"), "My words card still shows 1 saved word");
   ok($(".action-card.weak").disabled === true, "weak card stays empty after the saved round");
   ok(($(".action-card.saved .badge") || {}).textContent === "100%", "My words card shows its best score");
+
+  // Same correctly-answered word seen again: its options come back in a new order.
+  ok(Object.keys(store().optOrder).length >= 1, "option order history is stored");
+  $(".action-card.saved").click();
+  ok(!!$(".qcard") && $(".progress-label").textContent.includes("Word 1 of 1"), "My words round can be replayed for the same word");
+  ok(optionTexts().length === 4 && new Set(optionTexts()).size === 4, "replayed word still has 4 distinct options");
+  ok(optionTexts().join("|") !== myOrder1.join("|"), "replayed correctly-answered word gets a reshuffled option order");
+  {
+    const info = correctIndices();
+    ok(info.out.length === 1, "replayed word still has one correct option");
+    $$(".option")[info.out[0]].click();
+  }
+  await sleep(75);
+  ok(!!$(".results"), "second My words round finishes");
+  $(".res-actions .btn.secondary").click();
+  ok(!!$(".lesson-grid"), "home after the replayed My words round");
 
   // ------------------------------------------------- mixed mode + keyboard ---
   $(".action-card.mixed").click();
@@ -344,6 +403,7 @@ async function main() {
   ok($$(".lesson-card")[0].querySelector(".lesson-num").textContent === "26", "N4 starts at lesson 26");
   ok($(".action-card.mixed .action-sub").textContent.includes("1018"), "N4 mixed shows 1018 words");
   ok(store().level === "N4", "level N4 is persisted");
+  ok(!$(".lesson-preview"), "switching level closes the lesson preview");
   ok($(".action-card.weak").disabled === true, "N4 has no weak words yet");
   ok($(".action-card.saved").disabled === true, "N4 has no saved words yet");
   $$(".level-btn").filter(function (b) { return b.textContent.indexOf("N5") === 0; })[0].click();

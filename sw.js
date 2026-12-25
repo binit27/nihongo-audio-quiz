@@ -3,13 +3,13 @@
 // bump VERSION here AND the ?v= query strings in index.html and SHELL below.
 // GitHub Pages serves assets with Cache-Control: max-age=600, so a changed URL
 // is the only reliable way to bypass the browser HTTP cache immediately.
-const VERSION = "nihongo-audio-v5";
+const VERSION = "nihongo-audio-v6";
 const SHELL = [
   "./",
   "index.html",
-  "style.css?v=5",
-  "app.js?v=5",
-  "core.js?v=5",
+  "style.css?v=6",
+  "app.js?v=6",
+  "core.js?v=6",
   "data/vocab.js",
   "data/audio-map.js",
   "vendor/wanakana.min.js",

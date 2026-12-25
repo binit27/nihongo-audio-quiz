@@ -95,10 +95,26 @@
     return pools;
   }
 
+  // Order of option ids, used to remember how a word's options were last laid out.
+  function orderSignature(options) {
+    return options.map(function (o) { return o.id; }).join("|");
+  }
+
+  // Shuffle options until the order differs from prevOrder (when one is given).
+  // With 4 distinct options a rotation is guaranteed to differ, so the loop can't fail.
+  function arrangeOptions(options, rand, prevOrder) {
+    let next = null;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      next = shuffle(options, rand);
+      if (!prevOrder || orderSignature(next) !== prevOrder) return next;
+    }
+    return next.slice(1).concat(next.slice(0, 1));
+  }
+
   // Build a 4-option meaning question for one entry.
   // Hard rule: a distractor may never share a reading with the prompt (homophones are
   // acoustically identical in the audio) and no two options may share a normalised English text.
-  function makeQuestion(entry, pools, rng) {
+  function makeQuestion(entry, pools, rng, prevOrder) {
     const rand = rng || Math.random;
     const blockedReadings = new Set(entry.kana.map(normReading));
     const blockedEnglish = new Set([normEnglish(entry.english)]);
@@ -135,17 +151,32 @@
 
     if (chosen.length < 3) return null;
 
-    const options = shuffle(
+    const options = arrangeOptions(
       [{ id: entry.id, text: entry.english, correct: true }].concat(
         chosen.map(function (e) {
           return { id: e.id, text: e.english, correct: false };
         })
       ),
-      rand
+      rand,
+      prevOrder
     );
 
     return {
       entry: entry,
+      options: options,
+      correctIndex: options.findIndex(function (o) {
+        return o.correct;
+      })
+    };
+  }
+
+  // Same question, new option order — never the same layout as the previous showing.
+  function reshuffleQuestion(question, rng, prevOrder) {
+    const rand = rng || Math.random;
+    const before = prevOrder || orderSignature(question.options);
+    const options = arrangeOptions(question.options, rand, before);
+    return {
+      entry: question.entry,
       options: options,
       correctIndex: options.findIndex(function (o) {
         return o.correct;
@@ -184,10 +215,12 @@
     const picked = sample(pool, Math.min(size, pool.length), rand);
     const items = [];
 
+    const prevOrders = opts.prevOrders || {};
     for (const entry of picked) {
       let question = null;
+      const prevOrder = prevOrders[entry.id] || null;
       for (let attempt = 0; attempt < 8 && !question; attempt++) {
-        question = makeQuestion(entry, pools, rand);
+        question = makeQuestion(entry, pools, rand, prevOrder);
       }
       if (question) items.push({ entry: entry, question: question, misses: 0, done: false });
     }
@@ -214,7 +247,9 @@
     shuffle: shuffle,
     sample: sample,
     pickDistractorPools: pickDistractorPools,
+    orderSignature: orderSignature,
     makeQuestion: makeQuestion,
+    reshuffleQuestion: reshuffleQuestion,
     buildSession: buildSession
   };
 });

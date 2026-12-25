@@ -161,6 +161,51 @@ for (const lv of ["N5", "N4"]) {
     `${lv} saved: other-level ids must be filtered out`
   );
 }
+// --- Option order is reshuffled every time a word appears again ----------------
+let orderChecks = 0;
+for (const entry of allEntries) {
+  const lv = entry.lesson <= 25 ? "N5" : "N4";
+  const pools = core.pickDistractorPools(index, lv, entry.lesson);
+  const first = core.makeQuestion(entry, pools, mulberry32(entry.lesson * 5003 + entry.index * 37 + 1));
+  check(first !== null, `order: entry ${entry.id} produced no question`);
+  if (!first) continue;
+  const sig1 = core.orderSignature(first.options);
+
+  // A fresh question for the same word must avoid the previous layout.
+  const second = core.makeQuestion(entry, pools, mulberry32(entry.index + 99), sig1);
+  check(second !== null, `order: entry ${entry.id} produced no second question`);
+  if (!second) continue;
+  const sig2 = core.orderSignature(second.options);
+  check(sig2 !== sig1, `order: entry ${entry.id} repeated its option order on a new question`);
+  check(second.options.length === 4 && new Set(second.options.map((o) => o.id)).size === 4, `order: entry ${entry.id} bad option set on new question`);
+  check(second.options[second.correctIndex] && second.options[second.correctIndex].correct === true, `order: entry ${entry.id} bad correctIndex after shuffle`);
+
+  // In-session retry helper: same option set as the question it came from, new order, correct option identifiable.
+  const idSet = second.options.map((o) => o.id).sort().join("|");
+  const retry = core.reshuffleQuestion(second, mulberry32(entry.index + 7), sig2);
+  const sig3 = core.orderSignature(retry.options);
+  check(sig3 !== sig2, `order: entry ${entry.id} retry kept the same layout`);
+  check(retry.correctIndex >= 0 && retry.options[retry.correctIndex].correct === true, `order: entry ${entry.id} retry lost its correct option`);
+  check(retry.options.map((o) => o.id).sort().join("|") === idSet, `order: entry ${entry.id} retry changed the option set`);
+  check(entry.kana && retry.entry.id === entry.id, `order: entry ${entry.id} retry changed the entry`);
+
+  // Worst case: an RNG that would reproduce the previous order every time must still be overridden.
+  const fixed = core.makeQuestion(entry, pools, function () { return 0; });
+  const forced = core.makeQuestion(entry, pools, function () { return 0; }, core.orderSignature(fixed.options));
+  check(core.orderSignature(forced.options) !== core.orderSignature(fixed.options), `order: entry ${entry.id} repeated layout when the RNG collided`);
+  orderChecks++;
+}
+console.log(`option order: ${orderChecks} entries checked for new questions, retries, and forced collisions`);
+
+// buildSession honours stored previous layouts.
+{
+  const e = index.lessons[1][0];
+  const lv = "N5";
+  const prev = core.orderSignature(core.makeQuestion(e, core.pickDistractorPools(index, lv, 1), mulberry32(123)).options);
+  const s = core.buildSession(index, { level: lv, mode: "weak", weakIds: [e.id], prevOrders: { [e.id]: prev }, rng: mulberry32(124) });
+  check(s !== null && s.items.length === 1, "buildSession prevOrders: expected one item");
+  check(s && core.orderSignature(s.items[0].question.options) !== prev, "buildSession prevOrders: previous layout was reused");
+}
 console.log(`sessions: 50 lesson + 2 mixed + 2 weak + 2 saved (full + small + level filter) checked`);
 console.log(`\n${checks} checks, ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

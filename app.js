@@ -32,7 +32,8 @@
       best: {},
       weak: { N5: {}, N4: {} },
       saved: { N5: {}, N4: {} },
-      last: {}
+      last: {},
+      optOrder: {}
     };
   }
 
@@ -58,6 +59,7 @@
         base.saved.N4 = p.saved.N4 && typeof p.saved.N4 === "object" ? p.saved.N4 : {};
       }
       if (p.last && typeof p.last === "object") base.last = p.last;
+      if (p.optOrder && typeof p.optOrder === "object") base.optOrder = p.optOrder;
     } catch (e) {
       /* corrupt or blocked storage: start fresh */
     }
@@ -288,6 +290,7 @@
   let view = "home"; // "home" | "quiz" | "results"
   let session = null;
   let lastResult = null;
+  let selectedLesson = null; // lesson tile opened on the home screen (preview panel)
 
   function clearTimer() {
     if (session && session.autoTimer) {
@@ -335,7 +338,8 @@
       mode: opts.mode,
       lesson: opts.lesson,
       weakIds: weakIds,
-      savedIds: savedIds
+      savedIds: savedIds,
+      prevOrders: store.optOrder
     });
     if (!s) {
       view = "home";
@@ -360,9 +364,21 @@
       return;
     }
     session.current = session.queue.shift();
+    if (session.current.needsReshuffle) {
+      // Retry of a missed word: fresh option order so the layout gives no clue.
+      session.current.question = C.reshuffleQuestion(
+        session.current.question,
+        Math.random,
+        store.optOrder[session.current.entry.id]
+      );
+      session.current.needsReshuffle = false;
+    }
     session.answered = false;
     session.chosen = -1;
     session.canContinue = false;
+    // Remember the layout this word is shown with, so its next appearance is shuffled.
+    store.optOrder[session.current.entry.id] = C.orderSignature(session.current.question.options);
+    save();
     renderQuiz();
     playEntry(session.current.entry);
     preloadEntry(session.queue[0] && session.queue[0].entry);
@@ -391,7 +407,12 @@
       session.misses++;
       item.misses++;
       if (item.misses >= C.MAX_MISSES_PER_WORD) item.done = true;
-      else session.queue.push(item); // comes back at the end of this round
+      else {
+        // Comes back at the end of the round; reshuffled when it is shown again
+        // (the reveal on screen keeps the layout the learner just answered).
+        item.needsReshuffle = true;
+        session.queue.push(item);
+      }
       session.canContinue = true;
       renderQuiz();
     }
@@ -471,6 +492,7 @@
     stopAudio();
     session = null;
     store.level = lv;
+    selectedLesson = null;
     save();
     view = "home";
     render();
@@ -520,6 +542,63 @@
     return btn;
   }
 
+  // Keep the My words practice card in step with ticks made in the lesson preview.
+  function updateSavedCard() {
+    const card = document.querySelector(".action-card.saved");
+    if (!card) return;
+    const ids = savedIdsForLevel();
+    const sub = card.querySelector(".action-sub");
+    if (sub) sub.textContent = ids.length ? ids.length + " saved word" + (ids.length === 1 ? "" : "s") : "Bookmark words as you drill";
+    card.disabled = ids.length === 0;
+  }
+
+  // Preview of one lesson's words, shown under the lesson grid once a tile is clicked.
+  // Ticking a word keeps it in My words; the quiz round always uses every word in the lesson.
+  function lessonPreview(n) {
+    const entries = index.lessons[n];
+    const rows = entries.map(function (entry) {
+      const saved = isSaved(entry.id);
+      return h("label", { class: "word-row" + (saved ? " saved" : "") },
+        h("input", {
+          type: "checkbox",
+          class: "word-check",
+          "data-word": entry.id,
+          checked: saved ? true : null,
+          onchange: function (e) {
+            const on = toggleSaved(entry);
+            const row = e.target.closest ? e.target.closest(".word-row") : null;
+            if (row) row.classList.toggle("saved", on);
+            updateSavedCard();
+          }
+        }),
+        h("span", { class: "word-kana", lang: "ja" }, entry.reading),
+        entry.display ? h("span", { class: "word-kanji", lang: "ja" }, entry.display) : null,
+        h("span", { class: "word-en" }, entry.english)
+      );
+    });
+
+    return h("section", { class: "lesson-preview", id: "lesson-preview", "aria-label": "Lesson " + n + " words" },
+      h("div", { class: "lp-head" },
+        h("div", { class: "lp-titles" },
+          h("h3", { class: "lp-title" }, "Lesson " + n),
+          h("span", { class: "muted lp-count" }, entries.length + " words · all included")
+        ),
+        h("button", {
+          type: "button", class: "icon-btn lp-close", "aria-label": "Close lesson preview",
+          onclick: function () { selectedLesson = null; render(); }
+        }, "×")
+      ),
+      h("div", { class: "word-list" }, rows),
+      h("div", { class: "lp-foot" },
+        h("p", { class: "lp-hint" }, "Tick a word to keep it in My words."),
+        h("button", {
+          type: "button", class: "btn primary lp-start",
+          onclick: function () { startSession({ mode: "lesson", lesson: n }); }
+        }, "Start quiz")
+      )
+    );
+  }
+
   function renderHome() {
     clearTimer();
     session = null;
@@ -561,11 +640,14 @@
       const count = index.lessons[n].length;
       const prev = store.best[level + ":lesson" + n];
       const isLast = store.last[level] === String(n);
+      const isSelected = selectedLesson === n;
       return h("button", {
         type: "button",
-        class: "lesson-card" + (isLast ? " last" : ""),
+        class: "lesson-card" + (isLast ? " last" : "") + (isSelected ? " selected" : ""),
+        "aria-expanded": isSelected ? "true" : "false",
+        "aria-controls": "lesson-preview",
         "aria-label": "Lesson " + n + ", " + count + " words" + (prev ? ", best " + prev.pct + "%" : ""),
-        onclick: function () { startSession({ mode: "lesson", lesson: n }); }
+        onclick: function () { selectedLesson = selectedLesson === n ? null : n; render(); }
       },
         h("span", { class: "lesson-num" }, String(n)),
         prev ? h("span", { class: "badge" }, prev.pct + "%") : null
@@ -603,9 +685,17 @@
         h("span", { class: "muted" }, lessons[0] + "–" + lessons[lessons.length - 1] + " · " + totalWords + " words")
       ),
       grid,
+      selectedLesson != null && index.lessons[selectedLesson] && lessons.indexOf(selectedLesson) !== -1
+        ? lessonPreview(selectedLesson)
+        : null,
       settings,
       h("footer", { class: "foot" }, "Minna no Nihongo I & II · personal study")
     );
+
+    const preview = document.getElementById("lesson-preview");
+    if (preview && typeof preview.scrollIntoView === "function") {
+      try { preview.scrollIntoView({ block: "nearest" }); } catch (e) {}
+    }
   }
 
   function modeLabel(s) {

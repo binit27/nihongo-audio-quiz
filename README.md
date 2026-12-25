@@ -13,9 +13,12 @@ Audio is regenerated with Microsoft's neural Japanese voice (`ja-JP-NanamiNeural
 - **Lesson mode** (1–50, one full session per lesson — all 15–63 words, no 10-word cap) and **Mixed mode** (whole level, 10-word rounds from all 858 N5 / 1018 N4 words).
 - **Weak words**: anything you miss is stored per level and can be drilled on its own; a word leaves
   the weak list when you get it right on the first try.
-- **My words**: bookmark any word (button on the feedback card / results list, or the bookmark icon in
-  the quiz header) and drill your manually picked words, shuffled, per level.
+- **Lesson preview**: click a lesson tile to list that lesson's words under the grid (checkbox · kana ·
+  kanji · English). The tick keeps a word in **My words**; **Start quiz** runs the whole lesson shuffled.
+- **My words**: bookmark any word (lesson-preview tick, button on the feedback card / results list, or the
+  bookmark icon in the quiz header) and drill your manually picked words, shuffled, per level.
 - Lesson rounds cover every word in the lesson (shuffled); Mixed, Weak and My words rounds are 10 questions. A missed word is pushed to the end of the round and returns before the results (after 3 misses on the same word it is dropped for that round and listed for review). After a miss, press `Enter` (or click Continue) to move on.
+- **Option order is never repeated**: every time a word appears again — a retry in the same round, a replay, a new session — its four options are shuffled into a different order from the last showing (`store.optOrder` remembers the signature).
 - Immediate feedback: the replay button is an animated voice-line icon that moves while the clip plays.
   Pick the correct meaning and the reading (kana) appears right in the prompt area under the replay
   button, with kanji / romaji / English / note below; a miss hides the reading until the reveal below.
@@ -69,7 +72,8 @@ comparison. The real correctness rule is in how the three distractors are chosen
 5. when possible, distractors have the same verb/non-verb shape as the answer.
 
 `tools/test-distractors.mjs` verifies this for **every one of the 1,876 entries × 5 trials**
-(9,380 generated questions, ~296k assertions), plus lesson/mixed/weak session construction.
+(9,380 generated questions, ~317k assertions), plus lesson/mixed/weak/saved session construction and
+option-order reshuffling (retry, new question, forced RNG collision).
 
 ## Audio
 
