@@ -529,6 +529,8 @@
     const weakIds = weakIdsForLevel();
     const savedIds = savedIdsForLevel();
 
+    const totalWords = index.levels[level].length;
+
     const actions = h("div", { class: "actions" },
       actionCard({
         kind: "mixed",
@@ -566,7 +568,6 @@
         onclick: function () { startSession({ mode: "lesson", lesson: n }); }
       },
         h("span", { class: "lesson-num" }, String(n)),
-        h("span", { class: "lesson-meta" }, count + " words"),
         prev ? h("span", { class: "badge" }, prev.pct + "%") : null
       );
     }));
@@ -593,16 +594,17 @@
     app.replaceChildren(
       h("section", { class: "intro" },
         h("h2", null, "Hear it. Pick the meaning."),
-        h("p", null, "Listen to a " + (level === "N5" ? "N5 (lessons 1–25)" : "N4 (lessons 26–50)") + " word and choose its English meaning. Missed words come back before the round ends.")
+        h("p", null, "Listen to a " + level + " word and pick its meaning. Missed words come back before the round ends.")
       ),
+      h("div", { class: "section-head" }, h("h3", null, "Practice")),
       actions,
       h("div", { class: "section-head" },
-        h("h3", null, level === "N5" ? "N5 lessons" : "N4 lessons"),
-        h("span", { class: "muted" }, lessons[0] + "–" + lessons[lessons.length - 1])
+        h("h3", null, "Lessons"),
+        h("span", { class: "muted" }, lessons[0] + "–" + lessons[lessons.length - 1] + " · " + totalWords + " words")
       ),
       grid,
       settings,
-      h("footer", { class: "foot" }, "Vocabulary: Minna no Nihongo I & II. Audio: Microsoft Edge neural voice (ja-JP-Nanami). For personal study only.")
+      h("footer", { class: "foot" }, "Minna no Nihongo I & II · personal study")
     );
   }
 
@@ -626,9 +628,10 @@
     const top = h("div", { class: "quiz-top" },
       h("button", {
         type: "button",
-        class: "btn ghost",
+        class: "btn ghost icon-only",
+        "aria-label": "Back to lessons",
         onclick: function () { clearTimer(); stopAudio(); session = null; view = "home"; render(); }
-      }, svgIcon("back"), "Lessons"),
+      }, svgIcon("back")),
       h("div", { class: "progress-wrap" },
         h("div", { class: "progress-label" },
           h("span", null, "Word " + Math.min(resolved + 1, totalItems) + " of " + totalItems),
@@ -663,45 +666,35 @@
 
     // On a correct answer the reading moves up into the prompt section, right under
     // the replay button. On a miss it stays hidden until the reveal below.
+    // The "R replay" key hint is desktop-only (hidden on touch devices via CSS).
+    const kbdHint = h("span", { class: "kbd-hint" }, h("kbd", null, "R"), " replay");
     const promptInfo = good
       ? h("div", { class: "prompt-word", role: "status" },
           h("div", { class: "prompt-kana", lang: "ja" }, entry.reading),
-          h("p", { class: "replay-hint" }, h("kbd", null, "R"), " replay")
+          kbdHint
         )
-      : h("p", { class: "replay-hint" }, "Hear the word — pick its meaning", h("kbd", null, "R"), "replay");
-
-    const card = h("section", { class: "qcard", "aria-label": "Question" },
-      h("div", { class: "prompt" },
-        h("button", {
-          type: "button", class: "replay", "aria-label": "Replay audio",
-          onclick: function () { playEntry(entry); }
-        }, voiceLineIcon(entry.id)),
-        promptInfo
-      ),
-      h("div", { class: "options" }, options)
-    );
+      : h("p", { class: "replay-hint" }, "Hear the word — pick its meaning", kbdHint);
 
     let reveal = null;
     let cont = null;
     if (answered) {
       const romaji = toRomaji(entry.reading);
-      const textBits = [];
-      if (!good) textBits.push(h("div", { class: "reveal-kana", lang: "ja" }, entry.reading));
-      if (entry.display) textBits.push(h("div", { class: "reveal-kanji", lang: "ja" }, entry.display));
-      if (romaji) textBits.push(h("div", { class: "romaji" }, romaji));
+      const headBits = [];
+      if (!good) headBits.push(h("div", { class: "reveal-kana", lang: "ja" }, entry.reading));
+      const subBits = [];
+      if (entry.display) subBits.push(h("span", { class: "reveal-kanji", lang: "ja" }, entry.display));
+      if (romaji) subBits.push(h("span", { class: "romaji" }, romaji));
+      if (subBits.length) headBits.push(h("div", { class: "reveal-sub" }, subBits));
 
       reveal = h("div", { class: "reveal", role: "status" },
         h("div", { class: "reveal-head" },
-          h("div", null, textBits),
+          h("div", { class: "reveal-main" }, headBits),
           h("button", {
             type: "button", class: "icon-btn", "aria-label": "Play audio again",
             onclick: function () { playEntry(entry); }
           }, voiceLineIcon(entry.id))
         ),
-        h("div", { class: "reveal-en" },
-          h("span", { class: "muted" }, "Meaning "),
-          entry.english
-        ),
+        h("div", { class: "reveal-en" }, entry.english),
         entry.note ? h("div", { class: "reveal-note" }, entry.note) : null,
         !good
           ? h("div", { class: "wrong-note" },
@@ -718,7 +711,19 @@
       }
     }
 
-    app.replaceChildren(h("div", { class: "quiz" }, top, card, reveal, cont));
+    const card = h("section", { class: "qcard", "aria-label": "Question" },
+      h("div", { class: "prompt" },
+        h("button", {
+          type: "button", class: "replay", "aria-label": "Replay audio",
+          onclick: function () { playEntry(entry); }
+        }, voiceLineIcon(entry.id)),
+        promptInfo
+      ),
+      h("div", { class: "options" }, options),
+      reveal
+    );
+
+    app.replaceChildren(h("div", { class: "quiz" }, top, card, cont));
     syncVoiceLines();
     if (cont) {
       try { cont.focus({ preventScroll: true }); } catch (e) {}
@@ -760,7 +765,7 @@
     app.replaceChildren(
       h("section", { class: "results" },
         h("div", { class: "res-head" },
-          h("div", { class: "res-score", "aria-label": "Accuracy " + pct + " percent" }, pct + "%"),
+          h("div", { class: "res-score", "aria-label": "Accuracy " + pct + " percent" }, String(pct), h("small", null, "%")),
           h("div", null,
             h("h2", null, headline),
             h("p", { class: "muted" },
