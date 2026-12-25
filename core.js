@@ -159,8 +159,8 @@
     const rand = opts.rng || Math.random;
     const level = opts.level === "N4" ? "N4" : "N5";
     const mode = opts.mode;
-    // Lesson rounds run through the whole lesson; mixed and weak drills stay 10-word
-    // rounds unless the caller passes an explicit size.
+    // Lesson rounds run through the whole lesson; mixed, weak and My words drills
+    // stay 10-word rounds unless the caller passes an explicit size.
     const size = opts.size || (mode === "lesson" ? Infinity : SESSION_SIZE);
     let pool;
 
@@ -168,9 +168,11 @@
       pool = index.lessons[Number(opts.lesson)] || [];
     } else if (mode === "mixed") {
       pool = index.levels[level] || [];
-    } else if (mode === "weak") {
+    } else if (mode === "weak" || mode === "saved") {
+      // Both drills draw from an explicit id list (weak words / manually saved words).
+      const ids = mode === "saved" ? opts.savedIds : opts.weakIds;
       const isThisLevel = level === "N5" ? function (e) { return e.lesson <= 25; } : function (e) { return e.lesson > 25; };
-      pool = (opts.weakIds || [])
+      pool = (ids || [])
         .map(function (id) { return index.byId.get(id); })
         .filter(function (e) { return e && isThisLevel(e); });
     } else {

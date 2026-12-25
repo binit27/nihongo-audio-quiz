@@ -67,16 +67,25 @@ const dom = new JSDOM(inlined, {
         this.playbackRate = 1;
         this.preload = "";
         this.paused = true;
+        this._listeners = {};
         audios.push(this);
       }
+      addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); }
+      removeEventListener(type, fn) { this._listeners[type] = (this._listeners[type] || []).filter(function (f) { return f !== fn; }); }
+      _emit(type) { (this._listeners[type] || []).slice().forEach(function (fn) { fn.call(this, { type: type }); }, this); }
       get src() { return this._src; }
       set src(v) { this._src = String(v); }
       play() {
         this.paused = false;
         played.push(this._src);
+        this._emit("play");
         return Promise.resolve();
       }
-      pause() { this.paused = true; }
+      pause() {
+        if (this.paused) return;
+        this.paused = true;
+        this._emit("pause");
+      }
     }
     win.Audio = FakeAudio;
 
@@ -143,6 +152,9 @@ async function main() {
   ok($(".lesson-card .lesson-num").textContent === "1", "first lesson card is lesson 1");
   ok($(".action-card.weak").disabled === true, "weak words disabled on fresh store");
   ok($(".action-card.mixed .action-sub").textContent.includes("858"), "mixed card shows 858 N5 words");
+  ok(!!$(".action-card.saved"), "home has a My words section");
+  ok($(".action-card.saved").disabled === true, "My words disabled on fresh store");
+  ok($(".action-card.saved .action-sub").textContent.includes("Bookmark"), "My words explains how to add words");
 
   // ------------------------------------------- lesson 1: miss one, then ace ---
   $$(".lesson-card")[0].click();
@@ -151,6 +163,13 @@ async function main() {
   ok(played.length === 1, "audio plays when the question appears");
   ok(/^audio\/[0-9a-f]{10}\.mp3$/.test(played[0] || ""), "played clip is a hashed audio url: " + played[0]);
   ok($(".progress-label").textContent.includes("Word 1 of " + lesson1.length), "lesson round has " + lesson1.length + " questions (whole lesson)");
+  ok(!!$(".replay .voice-line"), "replay button shows the voice-line icon instead of a speaker");
+  ok($$(".replay .voice-line i").length === 4, "voice line has 4 bars");
+  ok($(".replay").querySelector("svg") === null, "no speaker svg left in the replay button");
+  ok($(".replay .voice-line").classList.contains("is-playing"), "voice line animates while the clip plays");
+  ok(!!$(".quiz-top .bookmark"), "quiz top bar has a compact bookmark toggle");
+  audios[0]._emit("ended");
+  ok(!$(".replay .voice-line").classList.contains("is-playing"), "voice line stops when the clip ends");
 
   let clicks = 0;
   let missedSrc = null;
@@ -178,6 +197,11 @@ async function main() {
     if (choose === correct) {
       ok($$(".option")[choose].classList.contains("correct"), "correct choice is marked green");
       ok(!!$(".reveal"), "reveal appears after a correct answer");
+      const picked = lesson1.filter(function (e) { return audioMap[e.reading] === info.src && e.english === info.texts[correct]; });
+      ok(picked.length >= 1, "step " + clicks + ": can identify the answered entry");
+      ok(!!$(".prompt-kana") && picked.length >= 1 && $(".prompt-kana").textContent === picked[0].reading, "correct answer shows its reading in the prompt area");
+      ok(!$(".reveal-kana"), "reading is not repeated in the reveal below on a correct answer");
+      ok(!!$(".reveal .icon-btn .voice-line"), "reveal replay uses the voice-line icon");
       await sleep(75); // let the (shortened) auto-advance fire
     } else {
       missedSrc = info.src;
@@ -188,6 +212,18 @@ async function main() {
       ok($$(".option")[choose].classList.contains("wrong"), "chosen option is marked wrong");
       ok(!!$(".wrong-note"), "wrong note is shown");
       ok($(".reveal-en").textContent.includes(missedEn), "reveal shows the correct English meaning");
+      ok(!$(".prompt-kana"), "no reading is shown in the prompt after a miss");
+      ok(!!$(".reveal .icon-btn .voice-line"), "reveal replay uses the voice-line icon");
+      ok(!!$(".reveal .save-btn"), "reveal card has a Save to My words button");
+      ok($(".reveal .save-btn").textContent.includes("Save to My words"), "save button is labeled");
+      $(".reveal .save-btn").click();
+      ok(Object.keys(store().saved.N5).length === 1, "bookmark saves the current word");
+      ok($(".reveal .save-btn").classList.contains("saved"), "save button shows the saved state");
+      ok($(".reveal .save-btn").textContent.includes("Saved to My words"), "save label changes when saved");
+      ok($(".quiz-top .bookmark").classList.contains("saved"), "top-bar bookmark stays in sync with the reveal button");
+      $(".reveal .save-btn").click();
+      ok(Object.keys(store().saved.N5).length === 0, "bookmark toggles off");
+      ok(!$(".quiz-top .bookmark").classList.contains("saved"), "top-bar bookmark unsyncs too");
       const cont = $(".continue");
       ok(!!cont, "Continue button is shown on a miss");
       ok(doc.activeElement === cont, "Continue button receives focus");
@@ -208,6 +244,11 @@ async function main() {
   ok($(".miss-row .miss-kana").textContent === missedKana, "missed word kana matches the miss");
   ok(played.filter(function (s) { return s === missedSrc; }).length === 2, "the missed clip was played twice (retry)");
   ok(spoken.length === 0, "no speechSynthesis fallback used while clips exist");
+  ok(!!$(".miss-row .icon-btn .voice-line"), "results replay buttons use the voice-line icon");
+  ok(!!$(".miss-row .bookmark"), "missed row has a compact bookmark toggle");
+  $(".miss-row .bookmark").click();
+  ok(Object.keys(store().saved.N5).length === 1, "bookmarking from the results screen saves the missed word");
+  ok($(".miss-row .bookmark").classList.contains("saved"), "missed-row bookmark shows the saved state");
 
   const s1 = store();
   ok(s1 && Object.keys(s1.weak.N5).length === 1, "one weak word stored");
@@ -221,6 +262,8 @@ async function main() {
   ok($(".action-card.weak .action-sub").textContent.includes("1 word to review"), "weak card shows 1 word to review");
   ok($$(".lesson-card")[0].classList.contains("last"), "lesson 1 is marked as last played");
   ok(($$(".lesson-card")[0].querySelector(".badge") || {}).textContent === expectedPct + "%", "lesson 1 shows best " + expectedPct + "%");
+  ok($(".action-card.saved").disabled === false, "My words card is enabled once a word is bookmarked");
+  ok($(".action-card.saved .action-sub").textContent.includes("1 saved word"), "My words card shows 1 saved word");
 
   // ------------------------------------------------------------- weak words ---
   $(".action-card.weak").click();
@@ -239,6 +282,31 @@ async function main() {
   ok(Object.keys(store().weak.N5).length === 0, "weak word cleared after a clean answer");
   $(".res-actions .btn.secondary").click();
   ok($(".action-card.weak").disabled === true, "weak card disabled again with no weak words");
+  ok($(".action-card.saved").disabled === false, "My words card is untouched by weak-list cleanup");
+
+  // -------------------------------------------------------------- My words ---
+  ok($(".action-card.saved .action-sub").textContent.includes("1 saved word"), "saved word count survives the weak round");
+  $(".action-card.saved").click();
+  ok(!!$(".qcard"), "My words mode starts a quiz");
+  ok($(".progress-label").textContent.includes("Word 1 of 1"), "My words round has 1 question for 1 saved word");
+  ok($(".progress-label").textContent.includes("My words"), "quiz header labels the My words mode");
+  {
+    const info = correctIndices();
+    ok(info.out.length === 1, "My words question has a unique correct option");
+    ok(info.src === missedSrc, "My words question plays the saved word's clip");
+    $$(".option")[info.out[0]].click();
+  }
+  await sleep(75);
+  ok(!!$(".results"), "My words round finishes");
+  ok($(".res-score").textContent.trim() === "100%", "My words round scores 100%");
+  ok($(".res-head .muted").textContent.includes("My words"), "results label says My words");
+  ok(store().best["N5:saved"] && store().best["N5:saved"].pct === 100, "My words best score stored under N5:saved");
+  ok(Object.keys(store().saved.N5).length === 1, "My words are kept after a clean My words round");
+  $(".res-actions .btn.secondary").click();
+  ok($(".action-card.saved").disabled === false, "My words card stays enabled afterwards");
+  ok($(".action-card.saved .action-sub").textContent.includes("1 saved word"), "My words card still shows 1 saved word");
+  ok($(".action-card.weak").disabled === true, "weak card stays empty after the saved round");
+  ok(($(".action-card.saved .badge") || {}).textContent === "100%", "My words card shows its best score");
 
   // ------------------------------------------------- mixed mode + keyboard ---
   $(".action-card.mixed").click();
@@ -277,6 +345,7 @@ async function main() {
   ok($(".action-card.mixed .action-sub").textContent.includes("1018"), "N4 mixed shows 1018 words");
   ok(store().level === "N4", "level N4 is persisted");
   ok($(".action-card.weak").disabled === true, "N4 has no weak words yet");
+  ok($(".action-card.saved").disabled === true, "N4 has no saved words yet");
   $$(".level-btn").filter(function (b) { return b.textContent.indexOf("N5") === 0; })[0].click();
   ok($$(".lesson-card")[0].querySelector(".lesson-num").textContent === "1", "back on N5, lesson 1 first");
 

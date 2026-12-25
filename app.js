@@ -31,6 +31,7 @@
       settings: { fx: true, slow: false },
       best: {},
       weak: { N5: {}, N4: {} },
+      saved: { N5: {}, N4: {} },
       last: {}
     };
   }
@@ -51,6 +52,10 @@
       if (p.weak && typeof p.weak === "object") {
         base.weak.N5 = p.weak.N5 && typeof p.weak.N5 === "object" ? p.weak.N5 : {};
         base.weak.N4 = p.weak.N4 && typeof p.weak.N4 === "object" ? p.weak.N4 : {};
+      }
+      if (p.saved && typeof p.saved === "object") {
+        base.saved.N5 = p.saved.N5 && typeof p.saved.N5 === "object" ? p.saved.N5 : {};
+        base.saved.N4 = p.saved.N4 && typeof p.saved.N4 === "object" ? p.saved.N4 : {};
       }
       if (p.last && typeof p.last === "object") base.last = p.last;
     } catch (e) {
@@ -121,8 +126,17 @@
       path("M18.5 5.5a9 9 0 0 1 0 13");
     } else if (name === "back") {
       path("M15 18l-6-6 6-6");
+    } else if (name === "bookmark") {
+      path("M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.3L5.5 21V4.5a1 1 0 0 1 1-1Z");
     }
     return svg;
+  }
+
+  // Four-bar "voice line" that animates while its entry's audio is playing.
+  function voiceLineIcon(entryId) {
+    return h("span", { class: "voice-line", "data-entry": entryId, "aria-hidden": "true" },
+      h("i", null), h("i", null), h("i", null), h("i", null)
+    );
   }
 
   function range(a, b) {
@@ -136,6 +150,26 @@
   player.preload = "auto";
   let preloadAudio = null;
   let playSeq = 0;
+  let activeEntryId = null;
+  let playingId = null;
+
+  // Toggle the animated state on every voice-line icon matching the entry that is sounding.
+  function syncVoiceLines() {
+    const nodes = document.querySelectorAll(".voice-line");
+    for (const n of nodes) {
+      n.classList.toggle("is-playing", !!playingId && n.dataset.entry === playingId);
+    }
+  }
+
+  function setPlaying(id) {
+    playingId = id || null;
+    syncVoiceLines();
+  }
+
+  player.addEventListener("play", function () { setPlaying(activeEntryId); });
+  player.addEventListener("ended", function () { setPlaying(null); });
+  player.addEventListener("error", function () { setPlaying(null); });
+  player.addEventListener("pause", function () { if (player.paused) setPlaying(null); });
 
   function audioUrl(entry) {
     return AUDIO_MAP[entry.reading] || null;
@@ -156,6 +190,9 @@
       const voices = window.speechSynthesis.getVoices() || [];
       const ja = voices.find(function (v) { return /^ja([-_]|$)/i.test(v.lang || ""); });
       if (ja) u.voice = ja;
+      u.onstart = function () { setPlaying(entry.id); };
+      u.onend = function () { if (activeEntryId === entry.id) setPlaying(null); };
+      u.onerror = u.onend;
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(u);
     } catch (e) {}
@@ -164,6 +201,7 @@
   function playEntry(entry) {
     if (!entry) return;
     const seq = ++playSeq;
+    activeEntryId = entry.id;
     stopSpeech();
     const url = audioUrl(entry);
     if (!url) {
@@ -202,6 +240,8 @@
 
   function stopAudio() {
     playSeq++;
+    activeEntryId = null;
+    setPlaying(null);
     try {
       player.pause();
     } catch (e) {}
@@ -256,25 +296,46 @@
     }
   }
 
-  function weakIdsForLevel() {
-    const weak = store.weak[store.level] || {};
+  function idsForLevel(map) {
     const lo = store.level === "N5" ? 1 : 26;
     const hi = store.level === "N5" ? 25 : 50;
-    return Object.keys(weak).filter(function (id) {
+    return Object.keys(map || {}).filter(function (id) {
       const e = index.byId.get(id);
       return e && e.lesson >= lo && e.lesson <= hi;
     });
+  }
+
+  function weakIdsForLevel() {
+    return idsForLevel(store.weak[store.level]);
+  }
+
+  function savedIdsForLevel() {
+    return idsForLevel(store.saved[store.level]);
+  }
+
+  function isSaved(id) {
+    return !!(store.saved[store.level] && store.saved[store.level][id]);
+  }
+
+  function toggleSaved(entry) {
+    const map = store.saved[store.level];
+    if (map[entry.id]) delete map[entry.id];
+    else map[entry.id] = true;
+    save();
+    return !!map[entry.id];
   }
 
   function startSession(opts) {
     clearTimer();
     stopAudio();
     const weakIds = opts.mode === "weak" ? weakIdsForLevel() : [];
+    const savedIds = opts.mode === "saved" ? savedIdsForLevel() : [];
     const s = C.buildSession(index, {
       level: store.level,
       mode: opts.mode,
       lesson: opts.lesson,
-      weakIds: weakIds
+      weakIds: weakIds,
+      savedIds: savedIds
     });
     if (!s) {
       view = "home";
@@ -433,6 +494,32 @@
     );
   }
 
+  // Bookmark toggle for "My words": compact icon in the quiz top bar / results rows,
+  // labeled button on the reveal card. All copies for one entry stay in sync.
+  function paintBookmark(btn, entry, on) {
+    const compact = btn.dataset.compact === "1";
+    btn.className = (compact ? "icon-btn bookmark" : "save-btn") + (on ? " saved" : "");
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.setAttribute("aria-label", (on ? "Remove " : "Save ") + entry.reading + (on ? " from My words" : " to My words"));
+    if (compact) btn.replaceChildren(svgIcon("bookmark"));
+    else btn.replaceChildren(svgIcon("bookmark"), h("span", { class: "save-label" }, on ? "Saved to My words" : "Save to My words"));
+  }
+
+  function bookmarkButton(entry, opts) {
+    const btn = h("button", {
+      type: "button",
+      "data-bookmark": entry.id,
+      "data-compact": opts && opts.compact ? "1" : "0",
+      onclick: function () {
+        const on = toggleSaved(entry);
+        const all = document.querySelectorAll("[data-bookmark]");
+        for (const b of all) if (b.dataset.bookmark === entry.id) paintBookmark(b, entry, on);
+      }
+    });
+    paintBookmark(btn, entry, isSaved(entry.id));
+    return btn;
+  }
+
   function renderHome() {
     clearTimer();
     session = null;
@@ -440,6 +527,7 @@
     const lessons = level === "N5" ? range(1, 25) : range(26, 50);
     const mixedCount = index.levels[level].length;
     const weakIds = weakIdsForLevel();
+    const savedIds = savedIdsForLevel();
 
     const actions = h("div", { class: "actions" },
       actionCard({
@@ -456,6 +544,14 @@
         badge: badgeFor(level + ":weak"),
         disabled: weakIds.length === 0,
         onclick: function () { startSession({ mode: "weak" }); }
+      }),
+      actionCard({
+        kind: "saved",
+        title: "My words",
+        sub: savedIds.length ? savedIds.length + " saved word" + (savedIds.length === 1 ? "" : "s") : "Bookmark words as you drill",
+        badge: badgeFor(level + ":saved"),
+        disabled: savedIds.length === 0,
+        onclick: function () { startSession({ mode: "saved" }); }
       })
     );
 
@@ -510,6 +606,13 @@
     );
   }
 
+  function modeLabel(s) {
+    return s.mode === "lesson" ? "Lesson " + s.lesson
+      : s.mode === "mixed" ? "Mixed"
+      : s.mode === "saved" ? "My words"
+      : "Weak words";
+  }
+
   function renderQuiz() {
     if (!session || !session.current) return;
     const item = session.current;
@@ -529,14 +632,15 @@
       h("div", { class: "progress-wrap" },
         h("div", { class: "progress-label" },
           h("span", null, "Word " + Math.min(resolved + 1, totalItems) + " of " + totalItems),
-          h("span", { class: "muted" }, session.level + (session.mode === "lesson" ? " · Lesson " + session.lesson : session.mode === "mixed" ? " · Mixed" : " · Weak words"))
+          h("span", { class: "muted" }, session.level + " · " + modeLabel(session))
         ),
         h("div", {
           class: "bar", role: "progressbar",
           "aria-valuemin": "0", "aria-valuemax": String(totalItems), "aria-valuenow": String(resolved),
           "aria-label": "Words finished"
         }, h("span", { style: "width:" + Math.round((resolved / totalItems) * 100) + "%" }))
-      )
+      ),
+      bookmarkButton(entry, { compact: true })
     );
 
     const options = q.options.map(function (opt, i) {
@@ -557,13 +661,22 @@
       );
     });
 
+    // On a correct answer the reading moves up into the prompt section, right under
+    // the replay button. On a miss it stays hidden until the reveal below.
+    const promptInfo = good
+      ? h("div", { class: "prompt-word", role: "status" },
+          h("div", { class: "prompt-kana", lang: "ja" }, entry.reading),
+          h("p", { class: "replay-hint" }, h("kbd", null, "R"), " replay")
+        )
+      : h("p", { class: "replay-hint" }, "Hear the word — pick its meaning", h("kbd", null, "R"), "replay");
+
     const card = h("section", { class: "qcard", "aria-label": "Question" },
       h("div", { class: "prompt" },
         h("button", {
           type: "button", class: "replay", "aria-label": "Replay audio",
           onclick: function () { playEntry(entry); }
-        }, svgIcon("speaker")),
-        h("p", { class: "replay-hint" }, "Hear the word — pick its meaning", h("kbd", null, "R"), "replay")
+        }, voiceLineIcon(entry.id)),
+        promptInfo
       ),
       h("div", { class: "options" }, options)
     );
@@ -572,17 +685,18 @@
     let cont = null;
     if (answered) {
       const romaji = toRomaji(entry.reading);
+      const textBits = [];
+      if (!good) textBits.push(h("div", { class: "reveal-kana", lang: "ja" }, entry.reading));
+      if (entry.display) textBits.push(h("div", { class: "reveal-kanji", lang: "ja" }, entry.display));
+      if (romaji) textBits.push(h("div", { class: "romaji" }, romaji));
+
       reveal = h("div", { class: "reveal", role: "status" },
         h("div", { class: "reveal-head" },
-          h("div", null,
-            h("div", { class: "reveal-kana", lang: "ja" }, entry.reading),
-            entry.display ? h("div", { class: "reveal-kanji", lang: "ja" }, entry.display) : null,
-            romaji ? h("div", { class: "romaji" }, romaji) : null
-          ),
+          h("div", null, textBits),
           h("button", {
             type: "button", class: "icon-btn", "aria-label": "Play audio again",
             onclick: function () { playEntry(entry); }
-          }, svgIcon("speaker-sm"))
+          }, voiceLineIcon(entry.id))
         ),
         h("div", { class: "reveal-en" },
           h("span", { class: "muted" }, "Meaning "),
@@ -594,7 +708,8 @@
               item.done
                 ? "Not quite — let's move on and review it at the end."
                 : "Not quite — this word will come back before the round ends.")
-          : null
+          : null,
+        bookmarkButton(entry)
       );
       if (!good) {
         cont = h("button", {
@@ -604,6 +719,7 @@
     }
 
     app.replaceChildren(h("div", { class: "quiz" }, top, card, reveal, cont));
+    syncVoiceLines();
     if (cont) {
       try { cont.focus({ preventScroll: true }); } catch (e) {}
     }
@@ -619,6 +735,7 @@
     const pct = r.accuracy;
     const scopeName = r.mode === "lesson" ? "Lesson " + r.lesson
       : r.mode === "mixed" ? "Mixed " + r.level
+      : r.mode === "saved" ? "My words · " + r.level
       : "Weak words · " + r.level;
     const headline = pct === 100 ? "Perfect round" : pct >= 80 ? "Nice work" : pct >= 60 ? "Getting there" : "Keep drilling";
 
@@ -629,11 +746,14 @@
           it.entry.display ? h("span", { class: "miss-kanji", lang: "ja" }, it.entry.display) : null,
           h("span", { class: "miss-en" }, it.entry.english)
         ),
-        h("button", {
-          type: "button", class: "icon-btn",
-          "aria-label": "Replay " + it.entry.reading,
-          onclick: function () { playEntry(it.entry); }
-        }, svgIcon("speaker-sm"))
+        h("div", { class: "miss-actions" },
+          bookmarkButton(it.entry, { compact: true }),
+          h("button", {
+            type: "button", class: "icon-btn",
+            "aria-label": "Replay " + it.entry.reading,
+            onclick: function () { playEntry(it.entry); }
+          }, voiceLineIcon(it.entry.id))
+        )
       );
     }));
 
@@ -664,6 +784,7 @@
         )
       )
     );
+    syncVoiceLines();
   }
 
   function render() {

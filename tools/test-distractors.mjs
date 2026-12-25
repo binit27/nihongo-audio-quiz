@@ -131,7 +131,36 @@ for (const lv of ["N5", "N4"]) {
       check(thisLevel.includes(it.entry.id), `${lv} weak: invalid weak item ${it.entry.id}`);
     }
   }
+
+  // "My words" (saved) mode: manual ids, level-filtered, shuffled, 10-word cap.
+  const savedThis = index.levels[lv].slice(0, 25).map((e) => e.id);
+  const savedSmall = index.levels[lv].slice(40, 44).map((e) => e.id);
+  const sv = core.buildSession(index, { level: lv, mode: "saved", savedIds: [...otherLevel, ...savedThis], rng: mulberry32(44) });
+  check(sv !== null, `${lv} saved: no session`);
+  if (sv) {
+    check(sv.mode === "saved" && sv.lesson === null, `${lv} saved: session mode metadata`);
+    check(sv.items.length === Math.min(core.SESSION_SIZE, savedThis.length), `${lv} saved: expected ${Math.min(core.SESSION_SIZE, savedThis.length)} items, got ${sv.items.length}`);
+    check(new Set(sv.items.map((it) => it.entry.id)).size === sv.items.length, `${lv} saved: duplicate items`);
+    for (const it of sv.items) {
+      check(savedThis.includes(it.entry.id), `${lv} saved: item outside saved list ${it.entry.id}`);
+      check(it.question.options.length === 4, `${lv} saved: bad option count`);
+    }
+    check(
+      sv.items.map((it) => it.entry.id).join("|") !== savedThis.slice(0, sv.items.length).join("|"),
+      `${lv} saved: items came out in saved order (should be shuffled)`
+    );
+  }
+  const svFew = core.buildSession(index, { level: lv, mode: "saved", savedIds: savedSmall, rng: mulberry32(45) });
+  check(svFew !== null && svFew.items.length === savedSmall.length, `${lv} saved small: all saved words included`);
+  if (svFew) {
+    check(svFew.items.map((it) => it.entry.id).sort().join(",") === savedSmall.slice().sort().join(","), `${lv} saved small: set mismatch`);
+    check(svFew.items.map((it) => it.entry.id).join("|") !== savedSmall.join("|"), `${lv} saved small: order not shuffled`);
+  }
+  check(
+    core.buildSession(index, { level: lv, mode: "saved", savedIds: otherLevel, rng: mulberry32(46) }) === null,
+    `${lv} saved: other-level ids must be filtered out`
+  );
 }
-console.log(`sessions: 50 lesson + 2 mixed + 2 weak checked`);
+console.log(`sessions: 50 lesson + 2 mixed + 2 weak + 2 saved (full + small + level filter) checked`);
 console.log(`\n${checks} checks, ${failures} failure(s)`);
 process.exit(failures ? 1 : 0);

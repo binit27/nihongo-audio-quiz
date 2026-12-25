@@ -13,9 +13,12 @@ Audio is regenerated with Microsoft's neural Japanese voice (`ja-JP-NanamiNeural
 - **Lesson mode** (1–50, one full session per lesson — all 15–63 words, no 10-word cap) and **Mixed mode** (whole level, 10-word rounds from all 858 N5 / 1018 N4 words).
 - **Weak words**: anything you miss is stored per level and can be drilled on its own; a word leaves
   the weak list when you get it right on the first try.
-- Lesson rounds cover every word in the lesson; Mixed and Weak-word rounds are 10 questions. A missed word is pushed to the end of the round and returns before the results (after 3 misses on the same word it is dropped for that round and listed for review). After a miss, press `Enter` (or click Continue) to move on.
-- Immediate feedback: correct option highlighted, the word's kana / kanji / romaji / English / note
-  revealed, and a replay button.
+- **My words**: bookmark any word (button on the feedback card / results list, or the bookmark icon in
+  the quiz header) and drill your manually picked words, shuffled, per level.
+- Lesson rounds cover every word in the lesson (shuffled); Mixed, Weak and My words rounds are 10 questions. A missed word is pushed to the end of the round and returns before the results (after 3 misses on the same word it is dropped for that round and listed for review). After a miss, press `Enter` (or click Continue) to move on.
+- Immediate feedback: the replay button is an animated voice-line icon that moves while the clip plays.
+  Pick the correct meaning and the reading (kana) appears right in the prompt area under the replay
+  button, with kanji / romaji / English / note below; a miss hides the reading until the reveal below.
 - Results screen: accuracy, first-try count, review list with per-word replay, best % per lesson.
 - Keyboard: `R` replay, `1`–`4` choose, `Enter` continue (after a miss, Enter goes to the next word).
 - Settings: sound effects on/off, slower audio (0.8× playback).
