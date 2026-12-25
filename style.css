@@ -793,5 +793,13 @@ kbd {
     transition-duration: .001ms !important;
     scroll-behavior: auto !important;
   }
-  .voice-line.is-playing i { animation: none !important; }
+  /* The voice-line is a playback indicator (functional state feedback), not
+     decoration: keep it moving even when the OS asks for reduced motion. */
+  .voice-line.is-playing i {
+    animation-name: voice-bar !important;
+    animation-duration: .62s !important;
+    animation-iteration-count: infinite !important;
+    animation-direction: alternate !important;
+    animation-timing-function: ease-in-out !important;
+  }
 }
